@@ -1,0 +1,95 @@
+version: '3.8'
+
+# ─────────────────────────────────────────────
+#  Team Lazer – Bot + Dashboard Stack (Pi 5)
+# ─────────────────────────────────────────────
+
+services:
+
+  # ── Discord Bots ──────────────────────────
+
+  tl-hub:
+    build: ../bots/tl-hub
+    container_name: tl-hub
+    restart: unless-stopped
+    env_file: ../bots/tl-hub/.env
+    volumes:
+      - tl_hub_data:/app/data    # hub.db lebt hier
+      - bot_logs:/app/logs       # Logs für Dashboard
+      - bot_stats:/app/stats     # Stats-JSON für Dashboard
+    networks:
+      - bots
+
+  tl-shop:
+    build: ../bots/tl-shop
+    container_name: tl-shop
+    restart: unless-stopped
+    env_file: ../bots/tl-shop/.env
+    volumes:
+      - tl_shop_data:/app/data
+      - bot_logs:/app/logs
+      - bot_stats:/app/stats
+    networks:
+      - bots
+
+  veigars-smp:
+    build: ../bots/extern/veigars-smp
+    container_name: veigars-smp
+    restart: unless-stopped
+    env_file: ../bots/extern/veigars-smp/.env
+    volumes:
+      - veigars_data:/app/data
+      - bot_logs:/app/logs
+      - bot_stats:/app/stats
+    networks:
+      - bots
+
+  # ── Dashboard API ─────────────────────────
+
+  dashboard-api:
+    build: ./api
+    container_name: tl-dashboard-api
+    restart: unless-stopped
+    ports:
+      - "8765:8000"           # Interner Port falls kein Tunnel
+    volumes:
+      - tl_hub_data:/data/tl-hub          # Zugriff auf hub.db (R/W für Warn-Management)
+      - bot_logs:/data/logs:ro            # Logs lesen
+      - bot_stats:/data/stats:ro          # Stats lesen
+      - dashboard_db:/app/db              # Eigene User-Datenbank
+      - /var/run/docker.sock:/var/run/docker.sock  # Docker-Kontrolle
+    env_file: .env
+    networks:
+      - bots
+      - web
+    depends_on:
+      - tl-hub
+      - tl-shop
+
+  # ── Cloudflare Tunnel ─────────────────────
+
+  cloudflared:
+    image: cloudflare/cloudflared:latest
+    container_name: tl-cloudflared
+    restart: unless-stopped
+    command: tunnel --no-autoupdate run
+    environment:
+      - TUNNEL_TOKEN=${CF_TUNNEL_TOKEN}
+    networks:
+      - web
+    depends_on:
+      - dashboard-api
+
+# ─────────────────────────────────────────────
+volumes:
+  tl_hub_data:
+  tl_shop_data:
+  veigars_data:
+  bot_logs:
+  bot_stats:
+  dashboard_db:
+
+networks:
+  bots:
+    internal: true      # Bots haben keinen direkten Internetzugriff untereinander
+  web:
